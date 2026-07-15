@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Pothole Reporter",
+    "slug": "pothole-reporter",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "com.potholereporter.app",
+      "buildNumber": "1",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Take photos of potholes for reporting",
+        "NSPhotoLibraryUsageDescription": "Select photos of potholes for reporting"
+      }
+    },
+    "android": {
+      "package": "com.potholereporter.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png",
+        "backgroundColor": "#0a0a0a"
+      },
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE"
+      ]
+    },
+    "plugins": [
+      "expo-image-picker",
+      "onnxruntime-react-native"
+    ]
+  }
+}

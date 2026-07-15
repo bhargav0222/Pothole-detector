@@ -1,0 +1,76 @@
+# Dependencies
+node_modules/
+
+# Environment files
+.env
+.env.local
+.env.production
+.env.development
+
+# Build outputs
+dist/
+.next/
+build/
+**/build/
+**/.gradle/
+**/.expo/
+**/.expo-dist/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.git-broken-empty/
+.repo-git/
+
+# AI agent tools — skill files, configs, and prompts
+.agent/
+.agents/
+.claude/
+.codebuddy/
+.codex/
+.commandcode/
+.continue/
+.cursor/
+.gemini/
+.github/
+.kiro/
+.opencode/
+.qoder/
+.roo/
+.trae/
+.windsurf/
+
+# Logs
+*.log
+*.txt
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Local Android / release artifacts
+local.properties
+*.apk
+
+# Runtime
+**/uploads/*
+!**/uploads/.gitkeep
+
+# Prisma
+backend/prisma/*.db
+backend/prisma/*.db-journal
+
+# Python
+**/__pycache__/
+**/*.pyc
+
+# Coverage
+coverage/
+
+# TypeScript build info
+tsconfig.tsbuildinfo
