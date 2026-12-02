@@ -1,29 +1,43 @@
 # Pothole Reporter
 
-A full-stack pothole reporting application with map-based submission, image uploads, and tender management.
+An end-to-end civic road-damage reporting, AI verification, geospatial deduplication, and contractor tendering platform built for Andhra Pradesh road governance.
+
+## Architecture & Repository Layout
+
+- **`mobile/`**: Expo SDK 54 / React Native (`0.81`) citizen mobile app with single-photo and 10 Hz IMU-synchronized road-video capture, mock-GPS filtering, offline FIFO retry queue, and OpenStreetMap/Leaflet map view.
+- **`backend/`**: Node.js + Express + TypeScript REST API (`/api/v1`) with Prisma + PostgreSQL/PostGIS (`EPSG:4326` spatial indexing, 15m geodesic deduplication), single-device JWT session rotation, RBAC (`public`, Mandal/District/State admin scopes), and tender dispatch.
+- **`backend/aws-ai-yolov12n/` & `backend/ai_server/`**: Private FastAPI + Ultralytics **YOLOv12n** inference microservice for 3-class pavement damage detection (`pothole`, `crack`, `unpaved_or_heavy_damage`) and **SuperPoint + LightGlue** visual duplicate matching.
+- **`backend/ai/` & `dataset_tools/`**: YOLOv12n training, ONNX export, label preparation, and evaluation scripts (trained checkpoint: `road_condition_yolov12n.pt`, 5.26 MB).
+- **`frontend/`**: Next.js 14 public citizen portal, interactive Andhra Pradesh map, and jurisdictional admin console (deployed via Vercel).
+- **`tender-website/`**: Next.js 14 contractor e-procurement portal for inspecting verified defect packages and submitting repair bids.
+- **`ARCHITECTURE_MANUAL.md` & `KT/`**: System architecture documentation, database migrations, and knowledge-transfer records.
+
+## Live Deployments
+
+- **Citizen Map & Admin Portal:** https://pothole-reporter-blue.vercel.app/
+- **Contractor Tendering Portal:** https://pothole-reporter-nktp.vercel.app/
 
 ## Tech Stack
 
-- **Backend:** Express + TypeScript + Prisma + PostgreSQL (PostGIS on Supabase)
-- **Frontend:** Next.js 14 + TypeScript + Tailwind CSS + shadcn/ui
-- **Mobile:** Expo + React Native
-- **Database:** Supabase PostgreSQL with PostGIS
-- **Storage:** AWS S3 with local upload fallback
-- **Auth:** JWT access tokens, refresh tokens, and one-time password reset tokens
+- **Backend:** Express + TypeScript + Prisma + PostgreSQL (PostGIS)
+- **AI Service:** Python + FastAPI + Ultralytics YOLOv12n + SuperPoint / LightGlue
+- **Web Portals:** Next.js 14 + TypeScript + Tailwind CSS + Leaflet
+- **Mobile:** Expo 54 + React Native + TypeScript + Leaflet WebView
+- **Storage & Infra:** AWS EC2, RDS (PostGIS), S3 presigned URLs (with local disk fallback), Vercel
+- **Auth & Security:** Dual-token JWT (`session_version` revocation), bcrypt (cost 10), Zod validation, Helmet, express-rate-limit
 
 ## Prerequisites
 
-- Node.js 22+
-- npm
-- A Supabase project
+- Node.js 20+ / 22+ and npm
+- Python 3.11+ (for AI inference service)
+- PostgreSQL with the `postgis` extension enabled (`CREATE EXTENSION IF NOT EXISTS postgis;`)
 
 ## Local Setup
 
-### 1. Supabase Database
+### 1. Database (PostgreSQL + PostGIS)
 
-1. Create a Supabase project.
-2. Copy the direct PostgreSQL connection string from project settings.
-3. Enable PostGIS in the Supabase SQL editor:
+1. Provision a PostgreSQL database (AWS RDS, Supabase, or local Postgres).
+2. Enable PostGIS in SQL:
    ```sql
    CREATE EXTENSION IF NOT EXISTS postgis;
    ```
@@ -34,14 +48,14 @@ A full-stack pothole reporting application with map-based submission, image uplo
 cd backend
 cp .env.example .env
 npm install
-npx prisma migrate dev
+npx prisma migrate deploy
 npm run dev
 ```
 
 Edit `backend/.env` before starting:
-- Set `DATABASE_URL` to your Supabase connection string.
+- Set `DATABASE_URL` to your PostgreSQL connection string.
 - Generate unique values for `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `JWT_RESET_SECRET`.
-- Configure AWS S3 and SES variables if you want cloud uploads and password reset email.
+- Configure AWS S3, SES, `AI_SERVICE_URL`, and `TENDER_API_KEY` as needed.
 
 The backend starts on `http://localhost:4000`.
 
@@ -67,31 +81,33 @@ npx expo start
 
 For a physical device, set `EXPO_PUBLIC_API_URL` to a reachable backend URL instead of `localhost`.
 
-## Deploying Without Docker
+## Deployment Architecture
 
-This project does not use Docker. Create separate Railway services for the backend and frontend and configure them in the Railway dashboard.
+The project is deployed across three coordinated runtimes:
 
-### Backend Railway Service
+### Backend API & PostGIS Database (AWS EC2 + PostgreSQL/PostGIS)
 
 - Root directory: `backend`
 - Build command: `npm ci && npx prisma generate && npm run build`
-- Start command: `npx prisma migrate deploy && npm start`
-- Required environment variables: all variables listed in `backend/.env.example`
+- Start command: `npx prisma migrate deploy && npm start` (managed via PM2)
+- Required environment variables: `DATABASE_URL`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, and `JWT_RESET_SECRET`. Optional cloud variables: `AI_SERVICE_URL`, `AI_SERVER_API_KEY`, `TENDER_API_KEY`, `S3_BUCKET_NAME`, and `SES_FROM_EMAIL`.
 
-### Frontend Railway Service
+### Citizen & Admin Web Portal (`frontend/` on Vercel)
 
-- Root directory: `frontend`
+- Root directory: `frontend` (configured via root `vercel.json`)
 - Build command: `npm ci && npm run build`
 - Start command: `npm start`
-- Required environment variable: `NEXT_PUBLIC_API_URL=https://your-backend-url/api/v1`
+- Proxies `/api/v1/*`, `/uploads/*`, and `/api/health` to the backend via `next.config.js` rewrites.
 
-### Mobile Deployment
+### Contractor Tendering Portal (`tender-website/` on Vercel)
 
-Do not deploy the mobile app to Railway. Use Expo/EAS for mobile builds and set:
+- Root directory: `tender-website`
+- Build command: `npm ci && npm run build`
+- Required environment variables: `BACKEND_URL`, `TENDER_API_KEY` (server-side only).
 
-```bash
-EXPO_PUBLIC_API_URL=https://your-backend-url/api/v1
-```
+### Mobile Client (`mobile/` via Expo / EAS)
+
+- Use Expo / EAS (`mobile/eas.json`) or Gradle (`mobile/android`) to build Android APKs, configuring `EXPO_PUBLIC_API_URL`.
 
 ## Environment Variables
 
@@ -103,11 +119,11 @@ EXPO_PUBLIC_API_URL=https://your-backend-url/api/v1
 | `JWT_SECRET` | Secret for signing access tokens |
 | `JWT_REFRESH_SECRET` | Secret for signing refresh tokens |
 | `JWT_RESET_SECRET` | Secret used to hash password reset tokens |
-| `AWS_REGION` | AWS region for S3 and SES |
-| `AWS_ACCESS_KEY_ID` | AWS access key |
-| `AWS_SECRET_ACCESS_KEY` | AWS secret key |
-| `S3_BUCKET_NAME` | S3 bucket for image uploads |
-| `ML_WEBHOOK_SECRET` | Secret for ML service webhook |
+| `AWS_REGION` | Optional AWS region for S3 and SES |
+| `AWS_ACCESS_KEY_ID` | Optional AWS access key |
+| `AWS_SECRET_ACCESS_KEY` | Optional AWS secret key |
+| `S3_BUCKET_NAME` | Optional S3 bucket for cloud image uploads |
+| `ML_WEBHOOK_SECRET` | Optional secret for the external ML webhook |
 | `FRONTEND_URL` | Frontend origin for CORS and reset links |
 | `PORT` | Backend port, default `4000` |
 | `SES_FROM_EMAIL` | Email sender address for password resets |
@@ -129,11 +145,31 @@ EXPO_PUBLIC_API_URL=https://your-backend-url/api/v1
 The backend serves a REST API at `/api/v1/`.
 
 - `POST /api/v1/auth/register` - Register a new user
-- `POST /api/v1/auth/login` - Login
+- `POST /api/v1/auth/login` - Login with mobile number or email
 - `POST /api/v1/auth/refresh` - Refresh access token
 - `POST /api/v1/auth/logout` - Logout
+- `GET /api/v1/auth/me` - Read the signed-in citizen profile
+- `PATCH /api/v1/auth/me` - Edit profile details
+- `POST /api/v1/auth/change-password` - Change the current password
 - `POST /api/v1/auth/forgot-password` - Request a one-time password reset link
 - `POST /api/v1/auth/reset-password` - Reset password with a valid one-time token
 - `GET /api/v1/reports` - List pothole reports
 - `POST /api/v1/reports` - Submit a pothole report
 - `GET /api/health` - Health check
+
+## Verification
+
+```bash
+# Backend type-check & unit tests
+cd backend && npx tsc --noEmit && npx vitest run
+
+# Frontend & Tender Portal type-check / production build
+cd frontend && npx tsc --noEmit && npm run build
+cd tender-website && npx tsc --noEmit && npm run build
+
+# Mobile type-check
+cd mobile && npx tsc --noEmit
+
+# AI server helper tests
+cd backend/ai_server && python -m pytest
+```

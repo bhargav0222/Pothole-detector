@@ -8,15 +8,16 @@ Pothole Reporter is a full-stack application for reporting potholes with photos 
 
 - Backend API: handles authentication, uploads, report storage, admin access, AI validation, and tenders.
 - Web frontend: lets public users log in, submit reports, view their reports, and lets admins view map clusters, reports, and tenders.
-- Mobile app: currently opens directly to an on-device AI pothole detector using a bundled ONNX model.
+- Mobile app: opens the online Andhra Pradesh map after login and captures raw geotagged photos or synchronized road videos for server processing.
 
 The main idea is:
 
-1. A user logs in or registers.
-2. The user uploads a pothole image and shares GPS coordinates.
-3. The backend stores the report in PostgreSQL/PostGIS.
-4. The backend can validate locally uploaded images with an AI model.
-5. Admin users can inspect reports, map clusters, and tenders.
+1. A citizen signs in once and lands directly on the map.
+2. The citizen chooses Report and captures either one photo or a whole-road video.
+3. GPS and motion samples are synchronized to the media capture timeline.
+4. Evidence is queued safely, uploaded, and deleted locally only after server acknowledgement.
+5. YOLOv12s will process uploaded evidence on the server.
+6. The existing backend and website support browser reports, administration, map queries, and optional AI validation.
 
 ## 2. Top-Level Folder Structure
 
@@ -76,12 +77,11 @@ Used technologies:
 - React Native
 - TypeScript
 - React Navigation
-- Zustand for app state
-- Expo SecureStore for token/theme storage
-- Expo Image Picker for camera/gallery access
-- Expo Image Manipulator for resizing images
-- onnxruntime-react-native for on-device AI inference
-- Bundled ONNX pothole model
+- React state and AsyncStorage for the current development citizen session
+- Expo Camera for photo and video capture
+- Expo Location and Expo Sensors for GPS and motion
+- React Native WebView and Leaflet for the online map
+- A persistent evidence queue for retry-safe uploads
 
 ### Database
 
@@ -695,10 +695,9 @@ Important folders:
 
 ```text
 mobile/src/screens/       Mobile screens
-mobile/src/lib/           API client, store, pothole detector
+mobile/src/lib/           Session, map, evidence queue, and upload logic
 mobile/src/components/    Reusable mobile UI pieces
 mobile/src/constants/     Theme values
-mobile/assets/models/     ONNX AI model
 ```
 
 ### Current Mobile Entry Point
@@ -709,86 +708,17 @@ File:
 mobile/App.tsx
 ```
 
-Currently the app opens only this screen:
+The active navigation is:
 
 ```text
-PotholeDetectorScreen
+CitizenLogin -> MapHome -> ReportingMode -> EvidenceCapture
 ```
 
-That means other screens exist in the repository, such as login, dashboard, admin, and profile screens, but they are not currently connected in the active navigation stack.
+`EvidenceCaptureScreen` records a JPEG with one GPS sample in single mode. In road mode it records a 480p video until Stop while collecting GPS and 10 Hz accelerometer/gyroscope samples. Every sample has an `elapsedMs` value relative to recording start.
 
-### Mobile API Client
+`evidenceQueue.ts` copies captures into persistent app storage before upload. `evidenceUpload.ts` sends multipart media and schema-versioned metadata to `/api/v1/uploads/evidence`. Failed uploads remain queued and retry from the map screen.
 
-File:
-
-```text
-mobile/src/lib/api.ts
-```
-
-It:
-
-- Uses `EXPO_PUBLIC_API_URL`, defaulting to `http://10.0.2.2:4000/api/v1`.
-- Stores access and refresh tokens with Expo SecureStore.
-- Sends `Authorization: Bearer <token>`.
-- Sends `X-Client-Platform: mobile`.
-- Refreshes tokens when an API request receives `401`.
-
-### Mobile Store
-
-File:
-
-```text
-mobile/src/lib/store.ts
-```
-
-Uses Zustand to store:
-
-- user
-- theme
-- authentication status
-- hydration status
-- report refresh version
-
-It can:
-
-- hydrate stored login state
-- log out
-- persist theme
-
-### Mobile On-Device AI
-
-File:
-
-```text
-mobile/src/lib/potholeDetector.ts
-```
-
-Model:
-
-```text
-mobile/assets/models/pothole_nano_best.onnx
-```
-
-Screen:
-
-```text
-mobile/src/screens/PotholeDetectorScreen.tsx
-```
-
-How it works:
-
-1. User picks an image from camera or gallery.
-2. The image is resized to `640 x 640`.
-3. The resized image is converted to JPEG/base64.
-4. JPEG data is decoded into pixels.
-5. Pixel values are converted into a float tensor.
-6. ONNX Runtime runs inference on the phone.
-7. The output is parsed into detections.
-8. If a detection confidence is at least `0.25`, the app says a pothole was detected.
-
-Important point:
-
-This mobile detection does not require the backend. It runs directly on the phone.
+The mobile app contains no AI model or inference runtime. See `MOBILE_CAPTURE_ARCHITECTURE.md` for the payload and future server-processing flow.
 
 ## 11. Main User Flow
 
@@ -823,17 +753,18 @@ Admin logs in
   -> Admin views report list, map, and tender information
 ```
 
-### Mobile Detector Flow
+### Mobile Evidence Flow
 
 ```text
 User opens mobile app
-  -> App shows Pothole Detector screen
-  -> User selects camera/gallery image
-  -> App loads bundled ONNX model
-  -> App resizes image
-  -> App converts image into tensor
-  -> App runs model locally
-  -> App displays pothole/no pothole result
+  -> App restores login and opens Map Home
+  -> User taps Report
+  -> User captures one photo or records a road video
+  -> App synchronizes GPS and motion metadata
+  -> App stores the evidence in its retry queue
+  -> App uploads media and metadata
+  -> Server acknowledges receipt
+  -> App removes the local queued copy
 ```
 
 ## 12. Authentication Connection
@@ -864,7 +795,7 @@ Mobile flow:
 Mobile login/register
   -> Sends X-Client-Platform: mobile
   -> Backend includes refreshToken in JSON
-  -> Mobile saves tokens in SecureStore
+  -> Mobile saves the development session in AsyncStorage
   -> Future requests send Authorization header
 ```
 
@@ -876,7 +807,7 @@ Authorization: Bearer <accessToken>
 
 ## 13. Image Upload Connection
 
-There are two upload paths.
+There are three upload paths.
 
 ### Preferred Path: S3
 
@@ -906,9 +837,20 @@ Backend local files are served from:
 
 Access to local files requires authentication.
 
+### Mobile Raw Evidence
+
+```text
+Mobile
+  -> POST /api/v1/uploads/evidence
+  -> Sends JPEG or MP4 plus schema-versioned metadata
+  -> Backend validates media mode and synchronized timelines
+  -> Backend stores media and a JSON sidecar
+  -> Backend returns an evidence acknowledgement
+```
+
 ## 14. AI Validation Connection
 
-There are two AI-related systems.
+AI runs on the backend. The current image validator remains available, while the planned YOLOv12s worker will consume mobile raw-evidence packages.
 
 ### Backend AI Validation
 
@@ -935,26 +877,16 @@ Current limitation:
 
 Only local uploads are validated automatically by this backend service. S3 keys are skipped.
 
-### Mobile AI Detection
-
-Files:
+### Planned YOLOv12s Evidence Processing
 
 ```text
-mobile/src/lib/potholeDetector.ts
-mobile/assets/models/pothole_nano_best.onnx
+Received mobile evidence
+  -> Server extracts photo or selected video frames
+  -> YOLOv12s detects road damage
+  -> Video frame times are matched to the GPS timeline
+  -> Repeated detections are tracked and merged
+  -> Accepted detections update report storage and the map
 ```
-
-Flow:
-
-```text
-Image picked on phone
-  -> Image resized
-  -> Image tensor created
-  -> ONNX model runs locally
-  -> Detection result shown immediately
-```
-
-This does not submit a report by itself in the current active mobile app.
 
 ## 15. Tender Connection
 
@@ -1200,23 +1132,23 @@ mobile/App.tsx
 Current mobile app entry point.
 
 ```text
-mobile/src/screens/PotholeDetectorScreen.tsx
+mobile/src/screens/PotholeMapScreen.tsx
 ```
 
-Current visible mobile screen.
+Authenticated map home.
 
 ```text
-mobile/src/lib/potholeDetector.ts
+mobile/src/screens/EvidenceCaptureScreen.tsx
 ```
 
-Mobile ONNX AI detection logic.
+Photo/video and synchronized metadata capture.
 
 ```text
-mobile/src/lib/api.ts
-mobile/src/lib/store.ts
+mobile/src/lib/evidenceQueue.ts
+mobile/src/lib/evidenceUpload.ts
 ```
 
-Mobile API and authentication state logic.
+Retry-safe evidence storage and upload logic.
 
 ## 19. Complete Architecture Diagram
 
@@ -1251,7 +1183,7 @@ Frontend -> Backend local upload -> backend/uploads
 AI:
 
 Local upload -> Backend AI Python script -> report status update
-Mobile image -> ONNX Runtime on phone -> local detection result
+Mobile evidence -> Server YOLOv12s worker -> geotagged detections
 Webhook ML result -> Backend webhook -> report status/tender check
 ```
 
@@ -1267,7 +1199,7 @@ If you need to explain this project, use this order:
 6. GPS coordinates are stored in PostgreSQL using PostGIS.
 7. Images are uploaded either to S3 or local backend storage.
 8. Backend AI can validate local uploaded images.
-9. Mobile AI can detect potholes directly on the phone using ONNX.
+9. Mobile evidence is processed later by the server YOLOv12s worker.
 10. Admins can view reports, map clusters, and tenders.
 11. Tender logic depends on verified potholes grouped by block.
 
@@ -1275,8 +1207,8 @@ If you need to explain this project, use this order:
 
 These are not necessarily errors, but they are important when explaining the current code:
 
-- The mobile app currently opens only the pothole detector screen.
-- Other mobile screens exist, but they are not connected in `mobile/App.tsx`.
+- The mobile app opens the map directly after login.
+- Raw evidence upload works with the local receiver; production object storage and the YOLOv12s worker remain pending.
 - Backend AI validation skips S3 images.
 - Tender generation is tied to webhook validation with `block_id`.
 - Normal report submission currently stores `block_id` as null.
@@ -1286,4 +1218,4 @@ These are not necessarily errors, but they are important when explaining the cur
 
 ## 22. Short Explanation
 
-Pothole Reporter is built as a layered full-stack system. The web frontend handles user and admin screens, the backend API controls authentication and data, PostgreSQL/PostGIS stores reports with real map coordinates, S3 or local storage stores images, and AI components validate or detect potholes. The mobile app currently focuses on offline on-device pothole detection using an ONNX model.
+Pothole Reporter is built as a layered full-stack system. The web frontend handles user and admin screens, the backend API controls authentication and data, PostgreSQL/PostGIS stores reports with real map coordinates, and object or local storage holds evidence. The mobile app is a lightweight photo/video and synchronized-coordinate collector; the replaceable YOLOv12s model will run on the server.
