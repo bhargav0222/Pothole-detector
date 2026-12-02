@@ -15,6 +15,7 @@ build/
 **/.gradle/
 **/.expo/
 **/.expo-dist/
+**/.test-dist/
 
 # OS
 .DS_Store
@@ -49,6 +50,8 @@ Thumbs.db
 # Logs
 *.log
 *.txt
+!requirements*.txt
+!requirements.txt
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
@@ -69,8 +72,68 @@ backend/prisma/*.db-journal
 **/__pycache__/
 **/*.pyc
 
+# Downloaded and trained AI weights are deployment artifacts, not source code.
+backend/ai_server/weights/*.pt
+backend/aws-ai-yolov12n/weights/*.pt
+
+# Laptop-only runtime data and captured evidence.
+backend/laptop-server/data/*.sqlite*
+
 # Coverage
 coverage/
 
 # TypeScript build info
 tsconfig.tsbuildinfo
+
+# Not part of the primary runtime app/server: separate clone, datasets, research, eval tooling.
+/website-repo/
+/frontend/frontend/
+backend/aws-api-server/release/
+/dataset/
+/testing dataset new/
+/.model_eval_deps/
+/reports/
+/runs/
+/output/
+/tmp/
+/research_paper_yolov12n/
+/final_paper_latex/
+/paper_*/
+/latest_mobile_update/
+
+# Hand-off bundles, archives, local scratch/thesis artifacts, and loose model/media files at the repo root.
+*.zip
+*.tar
+*.docx
+*.pptx
+/*.pt
+/*.onnx
+/*.jpg
+/*.ps1
+/RESEARCH_PAPER_*.md
+/WEBSITE_*.md
+/clean_website_backend_package*
+/GOVT_EMAIL_*.md
+/EMAIL_*.md
+/AI_VIDEO_GENERATOR_*.md
+/SMART_GOVERNANCE_*.md
+/PROJECT_THESIS_REPORT.md
+/PROJECT_PRESENTATION_SLIDES.md
+/INSTRUCTIONS_FOR_AWS_AGENT.md
+/AWS_TEMPORARY_SERVER_HANDOFF.md
+/AWS_SECURITY_RULES_EXPLAINED.md
+/MOBILE_UPDATE_INSTRUCTIONS.md
+/SYSTEM_SERVER_ARCHITECTURE_GUIDE.md
+/audit_capstone_submission.py
+/build_thesis_docx.py
+/check_ai_metrics.py
+/generate_pptx.py
+/read_sample_paras.py
+/verify_outputs.py
+*.idsig
+mobile/android_bundle/
+
+# Generated build/training output inside app and server folders.
+backend/ai/runs/
+mobile/android/app/src/main/res/drawable-*/node_modules_*
+mobile/android/app/src/main/res/raw/keep.xml
