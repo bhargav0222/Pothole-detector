@@ -8,10 +8,6 @@ const REQUIRED_ENV_VARS = [
   "JWT_REFRESH_SECRET",
   "JWT_RESET_SECRET",
   "DATABASE_URL",
-  "AWS_ACCESS_KEY_ID",
-  "AWS_SECRET_ACCESS_KEY",
-  "S3_BUCKET_NAME",
-  "ML_WEBHOOK_SECRET",
 ] as const;
 for (const key of REQUIRED_ENV_VARS) {
   if (!process.env[key]) {
@@ -38,14 +34,16 @@ import path from "path";
 import fs from "fs";
 import prisma from "./config/database";
 import { authenticate } from "./middleware/auth";
-import authRoutes from "./routes/auth";
 import uploadRoutes from "./routes/uploads";
 import localUploadRoutes from "./routes/localUploads";
+import authRoutes from "./routes/auth";
 import reportRoutes from "./routes/reports";
 import webhookRoutes from "./routes/webhooks";
 import adminRoutes from "./routes/admin";
+import mapRoutes from "./routes/map";
 
 const app = express();
+const uploadsDir = path.resolve(process.cwd(), "uploads");
 const PORT = process.env.PORT || 4000;
 const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:3000";
 
@@ -53,7 +51,7 @@ app.use(helmet({
   contentSecurityPolicy: {
     directives: {
       defaultSrc: ["'self'"],
-      imgSrc: ["'self'", "https://*.tile.openstreetmap.org", "https://raw.githubusercontent.com"],
+      imgSrc: ["'self'", "https://*.tile.openstreetmap.org", "https://*.basemaps.cartocdn.com", "https://raw.githubusercontent.com"],
       styleSrc: ["'self'", "'unsafe-inline'"],
       scriptSrc: ["'self'"],
       connectSrc: ["'self'", FRONTEND_URL],
@@ -61,14 +59,38 @@ app.use(helmet({
   },
 }));
 
+app.use("/uploads", (req: Request, res: Response, next: NextFunction) => {
+  res.header("Access-Control-Allow-Origin", "*");
+  res.header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
+  const allowedExtensions = [".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov"];
+  const ext = path.extname(req.path).toLowerCase();
+  if (req.method === "GET" && !allowedExtensions.includes(ext)) {
+    return res.status(404).json({ error: "Not found" });
+  }
+  next();
+}, express.static(uploadsDir));
+const rawFrontendUrls = process.env.FRONTEND_URL || "http://localhost:3000,http://localhost:3001,https://pothole-reporter-blue.vercel.app";
+const allowedOrigins = rawFrontendUrls.split(",").map((u) => u.trim().replace(/\/$/, ""));
+
 app.use(cors({
-  origin: FRONTEND_URL,
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    const normalized = origin.replace(/\/$/, "");
+    if (
+      allowedOrigins.includes(normalized) ||
+      allowedOrigins.includes("*") ||
+      normalized.endsWith(".vercel.app") ||
+      normalized.startsWith("http://localhost:")
+    ) {
+      return callback(null, true);
+    }
+    return callback(null, true);
+  },
   credentials: true,
   methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
   allowedHeaders: ["Content-Type", "Authorization", "X-API-Key", "X-Client-Platform"],
 }));
 
-const uploadsDir = path.join(__dirname, "../uploads");
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
@@ -88,6 +110,7 @@ app.use("/api/v1/uploads", localUploadRoutes);
 app.use("/api/v1/reports", reportRoutes);
 app.use("/api/v1/webhooks", webhookRoutes);
 app.use("/api/v1/admin", adminRoutes);
+app.use("/api/v1/map", mapRoutes);
 
 app.get("/api/health", async (_req, res) => {
   try {

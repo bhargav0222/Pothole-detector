@@ -21,7 +21,7 @@ interface AiDetectionResult {
 
 const PROJECT_ROOT = path.resolve(__dirname, "../..");
 const AI_DIR = path.join(PROJECT_ROOT, "ai");
-const DEFAULT_MODEL_PATH = path.join(AI_DIR, "weights", "pothole_nano_best.pt");
+const DEFAULT_MODEL_PATH = path.join(AI_DIR, "weights", "road_condition_yolov12n.pt");
 const DETECT_SCRIPT_PATH = path.join(AI_DIR, "detect_json.py");
 const UPLOADS_DIR = path.join(PROJECT_ROOT, "uploads");
 
@@ -42,7 +42,7 @@ function resolveLocalImagePath(imageKey: string): string | null {
 export async function detectPotholeInImage(imagePath: string): Promise<AiDetectionResult> {
   const pythonPath = process.env.AI_PYTHON_PATH || process.env.PYTHON_PATH || "python";
   const modelPath = process.env.AI_MODEL_PATH ? resolveProjectPath(process.env.AI_MODEL_PATH) : DEFAULT_MODEL_PATH;
-  const confidence = process.env.AI_CONFIDENCE_THRESHOLD || "0.25";
+  const confidence = process.env.AI_CONFIDENCE_THRESHOLD || "0.4";
 
   const { stdout } = await execFileAsync(
     pythonPath,

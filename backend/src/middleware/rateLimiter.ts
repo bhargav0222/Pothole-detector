@@ -1,11 +1,14 @@
 import rateLimit from "express-rate-limit";
 
+const uploadWindowMs = Number(process.env.UPLOAD_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000;
+const uploadMax = Number(process.env.UPLOAD_RATE_LIMIT_MAX) || 20;
+
 export const uploadLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
+  windowMs: uploadWindowMs,
+  max: uploadMax,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: "Too many uploads. Max 5 per 15 minutes." },
+  message: { error: `Too many uploads. Limit is ${uploadMax} per window.` },
 });
 
 export const loginLimiter = rateLimit({

@@ -32,55 +32,123 @@ function generateRefreshToken(payload: AuthPayload): string {
   return jwt.sign(payload, secret, opts);
 }
 
-export async function registerUser(name: string, email: string, password: string, phone?: string) {
-  const existing = await prisma.user.findUnique({ where: { email } });
-  if (existing) {
-    throw new Error("Invalid email or password");
-  }
+export interface CitizenRegistration {
+  name: string;
+  email?: string;
+  phone?: string;
+  password: string;
+  state?: string;
+  district?: string;
+  locality?: string;
+}
 
-  const password_hash = await bcrypt.hash(password, 10);
+export interface CitizenProfileUpdate {
+  name?: string;
+  email?: string | null;
+  phone?: string;
+  state?: string | null;
+  district?: string | null;
+  locality?: string | null;
+}
+
+function normalizePhone(phone?: string): string | undefined {
+  if (!phone) return undefined;
+  const digits = phone.replace(/\D/g, "");
+  return digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+}
+
+function publicUser(user: {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  state: string | null;
+  district: string | null;
+  locality: string | null;
+  role: string;
+  theme_preference: string;
+}) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    state: user.state,
+    district: user.district,
+    locality: user.locality,
+    role: user.role,
+    theme_preference: user.theme_preference,
+  };
+}
+
+export async function registerUser(input: CitizenRegistration) {
+  const email = input.email?.trim().toLowerCase() || undefined;
+  const phone = normalizePhone(input.phone);
+  if (!email && !phone) throw new Error("Mobile number or email is required");
+
+  const existingEmail = email ? await prisma.user.findUnique({ where: { email } }) : null;
+  const existingPhone = phone ? await prisma.user.findUnique({ where: { phone } }) : null;
+  if (existingEmail || existingPhone) throw new Error("An account already exists with these details");
+
+  const password_hash = await bcrypt.hash(input.password, 10);
   const user = await prisma.user.create({
-    data: { name, email, phone, password_hash },
+    data: {
+      name: input.name.trim(),
+      email,
+      phone,
+      state: input.state?.trim() || undefined,
+      district: input.district?.trim() || undefined,
+      locality: input.locality?.trim() || undefined,
+      password_hash,
+    },
   });
 
-  const payload: AuthPayload = { userId: user.id, role: user.role };
+  const sessionVersion = 1;
+  const payload: AuthPayload = { userId: user.id, role: user.role, sessionVersion };
   const accessToken = generateAccessToken(payload);
   const refreshToken = generateRefreshToken(payload);
 
   await prisma.user.update({
     where: { id: user.id },
-    data: { refresh_token: hashToken(refreshToken) },
+    data: { refresh_token: hashToken(refreshToken), session_version: sessionVersion },
   });
 
   return {
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, theme_preference: user.theme_preference },
+    user: publicUser(user),
     accessToken,
     refreshToken,
   };
 }
 
-export async function loginUser(email: string, password: string) {
-  const user = await prisma.user.findUnique({ where: { email } });
+export async function loginUser(identifier: string, password: string) {
+  const cleanedIdentifier = identifier.trim();
+  const isEmail = cleanedIdentifier.includes("@");
+  const user = await prisma.user.findUnique({
+    where: isEmail
+      ? { email: cleanedIdentifier.toLowerCase() }
+      : { phone: normalizePhone(cleanedIdentifier) },
+  });
   if (!user) {
-    throw new Error("Invalid email or password");
+    throw new Error("Invalid mobile number or password");
   }
 
   const valid = await bcrypt.compare(password, user.password_hash);
   if (!valid) {
-    throw new Error("Invalid email or password");
+    throw new Error("Invalid mobile number or password");
   }
 
-  const payload: AuthPayload = { userId: user.id, role: user.role };
+  const sessionVersion = user.session_version + 1;
+  const payload: AuthPayload = { userId: user.id, role: user.role, sessionVersion };
   const accessToken = generateAccessToken(payload);
   const refreshToken = generateRefreshToken(payload);
 
   await prisma.user.update({
     where: { id: user.id },
-    data: { refresh_token: hashToken(refreshToken) },
+    data: { refresh_token: hashToken(refreshToken), session_version: sessionVersion },
   });
 
   return {
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, theme_preference: user.theme_preference },
+    user: publicUser(user),
     accessToken,
     refreshToken,
   };
@@ -96,7 +164,7 @@ export async function refreshAccessToken(token: string) {
       throw new Error("Invalid refresh token");
     }
 
-    const payload: AuthPayload = { userId: user.id, role: user.role };
+    const payload: AuthPayload = { userId: user.id, role: user.role, sessionVersion: user.session_version };
     const accessToken = generateAccessToken(payload);
     const newRefreshToken = generateRefreshToken(payload);
 
@@ -114,7 +182,7 @@ export async function refreshAccessToken(token: string) {
 export async function logoutUser(userId: string) {
   await prisma.user.update({
     where: { id: userId },
-    data: { refresh_token: null },
+    data: { refresh_token: null, session_version: { increment: 1 } },
   });
 }
 
@@ -145,7 +213,7 @@ export async function forgotPassword(email: string): Promise<void> {
   const resetLink = `${process.env.FRONTEND_URL || "http://localhost:3000"}/reset-password?token=${token}`;
 
   logger.info({ email }, "Password reset link generated");
-  await sendPasswordResetEmail(user.email, resetLink);
+  await sendPasswordResetEmail(email, resetLink);
 }
 
 export async function resetPassword(token: string, newPassword: string): Promise<void> {
@@ -175,7 +243,7 @@ export async function resetPassword(token: string, newPassword: string): Promise
 
     await tx.user.update({
       where: { id: resetToken.user_id },
-      data: { password_hash, refresh_token: null },
+      data: { password_hash, refresh_token: null, session_version: { increment: 1 } },
     });
   });
 }
@@ -184,11 +252,50 @@ export async function getCurrentUser(userId: string) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw new Error("User not found");
 
-  return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    role: user.role,
-    theme_preference: user.theme_preference,
-  };
+  return publicUser(user);
+}
+
+export async function updateCurrentUser(userId: string, input: CitizenProfileUpdate) {
+  const email = input.email === null ? null : input.email?.trim().toLowerCase();
+  const phone = normalizePhone(input.phone);
+
+  if (email) {
+    const owner = await prisma.user.findUnique({ where: { email } });
+    if (owner && owner.id !== userId) throw new Error("Email is already used by another account");
+  }
+  if (phone) {
+    const owner = await prisma.user.findUnique({ where: { phone } });
+    if (owner && owner.id !== userId) throw new Error("Mobile number is already used by another account");
+  }
+
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+      ...(input.email !== undefined ? { email: email || null } : {}),
+      ...(input.phone !== undefined ? { phone } : {}),
+      ...(input.state !== undefined ? { state: input.state?.trim() || null } : {}),
+      ...(input.district !== undefined ? { district: input.district?.trim() || null } : {}),
+      ...(input.locality !== undefined ? { locality: input.locality?.trim() || null } : {}),
+    },
+  });
+  return publicUser(user);
+}
+
+export async function changePassword(userId: string, currentPassword: string, newPassword: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+  if (!user || !(await bcrypt.compare(currentPassword, user.password_hash))) {
+    throw new Error("Current password is incorrect");
+  }
+  if (await bcrypt.compare(newPassword, user.password_hash)) {
+    throw new Error("New password must be different");
+  }
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      password_hash: await bcrypt.hash(newPassword, 10),
+      refresh_token: null,
+      session_version: { increment: 1 },
+    },
+  });
 }

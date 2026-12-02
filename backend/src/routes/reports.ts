@@ -63,10 +63,15 @@ router.get("/", authenticate, async (req: AuthenticatedRequest, res: Response) =
       SELECT
         p.id,
         p.image_s3_key,
+        p.report_type,
         ST_X(p.location::geometry) as longitude,
         ST_Y(p.location::geometry) as latitude,
         p.address_notes,
         p.status,
+        p.deduplication_state,
+        (p.deduplication_state = 'reused') as is_duplicate,
+        p.canonical_issue_id,
+        p.ai_result,
         p.block_id,
         p.created_at
       FROM potholes p

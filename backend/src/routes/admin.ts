@@ -5,7 +5,7 @@ import { requireAdmin } from "../middleware/rbac";
 import { validate } from "../middleware/validate";
 import prisma from "../config/database";
 import logger from "../config/logger";
-import { getTenders } from "../services/tenderService";
+import { getTenders, dispatchTenderForMandal } from "../services/tenderService";
 import { generatePresignedDownloadUrl } from "../services/s3Service";
 import { AuthenticatedRequest } from "../types";
 
@@ -13,14 +13,51 @@ const router = Router();
 
 router.use(authenticate, requireAdmin);
 
+// Administrative Scope & RBAC Helper
+async function getAdminJurisdiction(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, district: true, locality: true, role: true },
+  });
+  const isMandalAdmin = Boolean(user?.locality);
+  const isDistrictAdmin = Boolean(user?.district) && !isMandalAdmin;
+  const isStateAdmin = !user?.district && !user?.locality;
+
+  return {
+    user,
+    district: user?.district || null,
+    mandal: user?.locality || null,
+    level: isMandalAdmin ? ("mandal" as const) : isDistrictAdmin ? ("district" as const) : ("state" as const),
+    canDispatchTender: isMandalAdmin || isStateAdmin,
+    roleTitle: isMandalAdmin
+      ? `Mandal Administrative Officer (${user?.locality})`
+      : isDistrictAdmin
+      ? `District Supervisory Officer (${user?.district})`
+      : "State Super Administrator",
+  };
+}
+
+router.get("/jurisdiction", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const info = await getAdminJurisdiction(req.user!.userId);
+    res.json(info);
+  } catch (err: any) {
+    res.status(500).json({ error: "Failed to determine admin jurisdiction" });
+  }
+});
+
 const statusFilterSchema = z.object({
   status: z.enum(["pending", "verified", "rejected", "fixed"]).optional(),
 });
 
 router.get("/reports", async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const jurisdiction = await getAdminJurisdiction(req.user!.userId);
     const parsed = statusFilterSchema.safeParse(req.query);
     const status = parsed.success ? parsed.data.status : undefined;
+
+    const filterDistrict = (req.query.district as string) || jurisdiction.district;
+    const filterMandal = (req.query.mandal as string) || jurisdiction.mandal;
 
     let query = `
       SELECT
@@ -32,15 +69,42 @@ router.get("/reports", async (req: AuthenticatedRequest, res: Response) => {
         ST_Y(p.location::geometry) as latitude,
         p.status,
         p.block_id,
+        p.address_notes,
         p.created_at
       FROM potholes p
       JOIN users u ON u.id = p.reporter_id
+      WHERE 1=1
     `;
     const params: any[] = [];
+    let pIdx = 1;
+
     if (status) {
-      query += ` WHERE p.status = $1::text::"ReportStatus"`;
+      query += ` AND p.status = $${pIdx}::text::"ReportStatus"`;
       params.push(status);
+      pIdx++;
     }
+
+    // Role-Based Jurisdiction Filter
+    if (jurisdiction.level === "mandal" && jurisdiction.mandal) {
+      query += ` AND (p.block_id ILIKE $${pIdx} OR p.address_notes ILIKE $${pIdx})`;
+      params.push(`%${jurisdiction.mandal}%`);
+      pIdx++;
+    } else if (jurisdiction.level === "district" && jurisdiction.district) {
+      query += ` AND (p.block_id ILIKE $${pIdx} OR p.address_notes ILIKE $${pIdx})`;
+      params.push(`%${jurisdiction.district}%`);
+      pIdx++;
+    } else {
+      if (filterMandal) {
+        query += ` AND (p.block_id ILIKE $${pIdx} OR p.address_notes ILIKE $${pIdx})`;
+        params.push(`%${filterMandal}%`);
+        pIdx++;
+      } else if (filterDistrict) {
+        query += ` AND (p.block_id ILIKE $${pIdx} OR p.address_notes ILIKE $${pIdx})`;
+        params.push(`%${filterDistrict}%`);
+        pIdx++;
+      }
+    }
+
     query += ` ORDER BY p.created_at DESC`;
 
     const reports: any[] = await prisma.$queryRawUnsafe(query, ...params);
@@ -54,7 +118,7 @@ router.get("/reports", async (req: AuthenticatedRequest, res: Response) => {
       }))
     );
 
-    res.json({ reports: enriched });
+    res.json({ reports: enriched, jurisdiction });
   } catch (err: any) {
     logger.error({ err }, "Admin reports error");
     return res.status(500).json({ error: "Failed to fetch reports" });
@@ -184,6 +248,84 @@ router.patch("/tenders/:id", validate(updateTenderSchema), async (req: Authentic
   } catch (err: any) {
     logger.error({ err }, "Update tender error");
     return res.status(500).json({ error: "Failed to update tender" });
+  }
+});
+
+// Tendering Dispatch Endpoint (Mandal Officer Action vs District Observer)
+router.post(["/tenders/dispatch", "/tender-sync/trigger"], async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const jurisdiction = await getAdminJurisdiction(req.user!.userId);
+
+    // Strict Rule: District Admin is supervisory / observer only
+    if (jurisdiction.level === "district") {
+      logger.warn(
+        { adminId: req.user!.userId, district: jurisdiction.district },
+        "District admin blocked from triggering tender dispatch"
+      );
+      return res.status(403).json({
+        success: false,
+        canDispatch: false,
+        level: "district",
+        district: jurisdiction.district,
+        error: `Access Denied: District Officers have supervisory observer access only. As District Officer for ${jurisdiction.district}, you can monitor overall district metrics, but tenders must be dispatched by the respective Mandal Administrative Officer.`,
+      });
+    }
+
+    // Mandal Officer or State Super Admin
+    const targetMandal = jurisdiction.mandal || (req.body.mandal as string) || "Mangalagiri";
+    const targetDistrict = jurisdiction.district || (req.body.district as string) || undefined;
+
+    const tender = await dispatchTenderForMandal({
+      mandal: targetMandal,
+      district: targetDistrict,
+      initiatedBy: req.user!.userId,
+    });
+
+    logger.info(
+      { tender, adminId: req.user!.userId, role: jurisdiction.roleTitle },
+      "Tender batch dispatched successfully"
+    );
+
+    res.json({
+      success: true,
+      message: `Tender batch successfully dispatched to contractor board for Mandal: ${targetMandal}`,
+      tender,
+      potholes_count: tender.pothole_count,
+      tenders_count: 1,
+      dispatched_by: jurisdiction.roleTitle,
+    });
+  } catch (err: any) {
+    logger.error({ err }, "Tender dispatch error");
+    return res.status(500).json({ error: err.message || "Failed to dispatch tender" });
+  }
+});
+
+// District Supervisory Hierarchy Summary
+router.get("/hierarchy-summary", async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const jurisdiction = await getAdminJurisdiction(req.user!.userId);
+
+    const summaries: any[] = await prisma.$queryRawUnsafe(`
+      SELECT
+        COALESCE(block_id, 'Unassigned') as block_id,
+        status,
+        COUNT(*)::bigint as count
+      FROM potholes
+      GROUP BY block_id, status
+      ORDER BY block_id ASC
+    `);
+
+    res.json({
+      jurisdiction,
+      summaries: summaries.map((s) => ({
+        block_id: s.block_id,
+        status: s.status,
+        count: Number(s.count),
+      })),
+    });
+  } catch (err: any) {
+    logger.error({ err }, "Hierarchy summary error");
+    return res.status(500).json({ error: "Failed to fetch hierarchy summary" });
   }
 });
 

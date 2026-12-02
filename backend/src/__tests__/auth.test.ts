@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import bcrypt from "bcryptjs";
 import express from "express";
 import jwt, { SignOptions } from "jsonwebtoken";
 import request from "supertest";
@@ -51,9 +52,13 @@ function testUser(overrides = {}) {
     name: "Test User",
     email: "test@example.com",
     phone: null,
+    state: null,
+    district: null,
+    locality: null,
     password_hash: "hash",
     role: "public",
     theme_preference: "dark",
+    session_version: 1,
     refresh_token: null,
     created_at: new Date(),
     ...overrides,
@@ -79,6 +84,7 @@ describe("Auth and report routes", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.user.findUnique.mockResolvedValue(null);
     app = createTestApp();
   });
 
@@ -120,6 +126,21 @@ describe("Auth and report routes", () => {
       expect(res.body.accessToken).toBeTruthy();
       expect(res.body.refreshToken).toBeTruthy();
     });
+
+    it("registers a mobile citizen without requiring email", async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(null);
+      mockPrisma.user.create.mockResolvedValue(testUser({ email: null, phone: "9999999999" }));
+      mockPrisma.user.update.mockResolvedValue(testUser());
+
+      const res = await request(app)
+        .post("/api/v1/auth/register")
+        .set("X-Client-Platform", "mobile")
+        .send({ name: "Test Citizen", phone: "9999999999", password: "password123", state: "Andhra Pradesh" });
+
+      expect(res.status).toBe(201);
+      expect(res.body.user.phone).toBe("9999999999");
+      expect(res.body.refreshToken).toBeTruthy();
+    });
   });
 
   describe("POST /api/v1/auth/login", () => {
@@ -130,6 +151,67 @@ describe("Auth and report routes", () => {
 
       expect(res.status).toBe(400);
       expect(res.body.error).toBe("Validation failed");
+    });
+
+    it("accepts a mobile number and password", async () => {
+      mockPrisma.user.findUnique.mockResolvedValue(testUser({
+        phone: "9999999999",
+        password_hash: await bcrypt.hash("password123", 4),
+      }));
+      mockPrisma.user.update.mockResolvedValue(testUser());
+
+      const res = await request(app)
+        .post("/api/v1/auth/login")
+        .set("X-Client-Platform", "mobile")
+        .send({ identifier: "9999999999", password: "password123" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.accessToken).toBeTruthy();
+      expect(res.body.refreshToken).toBeTruthy();
+    });
+  });
+
+  describe("Citizen profile", () => {
+    it("updates authenticated profile details", async () => {
+      const accessToken = jwt.sign(
+        { userId: "11111111-1111-4111-8111-111111111111", role: "public", sessionVersion: 1 },
+        process.env.JWT_SECRET!,
+        { expiresIn: "1h", algorithm: "HS256" } as SignOptions
+      );
+      mockPrisma.user.findUnique.mockResolvedValue(testUser());
+      mockPrisma.user.update.mockResolvedValue(testUser({ name: "Updated Citizen", district: "Guntur" }));
+
+      const res = await request(app)
+        .patch("/api/v1/auth/me")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({ name: "Updated Citizen", district: "Guntur" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.user.name).toBe("Updated Citizen");
+      expect(res.body.user.district).toBe("Guntur");
+    });
+
+    it("changes the password after verifying the current password", async () => {
+      const accessToken = jwt.sign(
+        { userId: "11111111-1111-4111-8111-111111111111", role: "public", sessionVersion: 1 },
+        process.env.JWT_SECRET!,
+        { expiresIn: "1h", algorithm: "HS256" } as SignOptions
+      );
+      mockPrisma.user.findUnique.mockResolvedValue(testUser({
+        password_hash: await bcrypt.hash("password123", 4),
+      }));
+      mockPrisma.user.update.mockResolvedValue(testUser());
+
+      const res = await request(app)
+        .post("/api/v1/auth/change-password")
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({ current_password: "password123", new_password: "newPassword123" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.message).toMatch(/Password changed/);
+      expect(mockPrisma.user.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ refresh_token: null }),
+      }));
     });
   });
 
@@ -227,10 +309,11 @@ describe("Auth and report routes", () => {
   describe("POST /api/v1/reports", () => {
     it("rejects placeholder zero coordinates", async () => {
       const accessToken = jwt.sign(
-        { userId: "11111111-1111-4111-8111-111111111111", role: "public" },
+        { userId: "11111111-1111-4111-8111-111111111111", role: "public", sessionVersion: 1 },
         process.env.JWT_SECRET!,
         { expiresIn: "1h", algorithm: "HS256" } as SignOptions
       );
+      mockPrisma.user.findUnique.mockResolvedValue(testUser());
 
       const res = await request(app)
         .post("/api/v1/reports")
