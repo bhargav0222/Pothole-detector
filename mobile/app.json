@@ -2,22 +2,23 @@
   "expo": {
     "name": "Pothole Reporter",
     "slug": "pothole-reporter",
-    "version": "1.0.0",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
       "bundleIdentifier": "com.potholereporter.app",
-      "buildNumber": "1",
+      "buildNumber": "4",
       "supportsTablet": true,
       "infoPlist": {
-        "NSCameraUsageDescription": "Take photos of potholes for reporting",
-        "NSPhotoLibraryUsageDescription": "Select photos of potholes for reporting"
+        "NSCameraUsageDescription": "Capture road photos and videos for pothole reports",
+        "NSMotionUsageDescription": "Attach synchronized motion information to road videos",
+        "NSLocationWhenInUseUsageDescription": "Attach coordinates to road photos and videos"
       }
     },
     "android": {
       "package": "com.potholereporter.app",
-      "versionCode": 1,
+      "versionCode": 4,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
@@ -26,12 +27,26 @@
       },
       "permissions": [
         "CAMERA",
-        "READ_EXTERNAL_STORAGE"
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "INTERNET"
       ]
     },
     "plugins": [
-      "expo-image-picker",
-      "onnxruntime-react-native"
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Pothole Reporter to capture road photos and videos.",
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-sensors",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow Pothole Reporter to use your location to show nearby reported potholes."
+        }
+      ]
     ]
   }
 }

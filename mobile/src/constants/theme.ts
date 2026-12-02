@@ -1,54 +1,83 @@
 import { Platform } from 'react-native';
 
+// ─── Modern Light Palette (default) ─────────────────────────────────────────
+// Clean, minimal iOS 17-inspired: white backgrounds, bold black type,
+// soft pastel action cards, dark pill navigation.
+export const modern = {
+  background: '#FFFFFF',
+  surface: '#F7F7F7',
+  surfaceElevated: '#FFFFFF',
+  mutedSurface: '#F0F0F0',
+  border: '#E8E8E8',
+  borderStrong: '#D0D0D0',
+  textPrimary: '#0D0D0D',
+  textSecondary: '#6B6B6B',
+  textTertiary: '#A0A0A0',
+  heading: '#0D0D0D',
+  primary: '#1A1A1A',          // dark pill / FAB
+  primaryFg: '#FFFFFF',
+  secondary: '#6B6B6B',
+  destructive: '#DC2626',
+  destructiveBg: 'rgba(220,38,38,0.08)',
+  success: '#16A34A',
+  successBg: 'rgba(22,163,74,0.08)',
+  warning: '#D97706',
+  warningBg: 'rgba(217,119,6,0.08)',
+  info: '#2563EB',
+  infoBg: 'rgba(37,99,235,0.08)',
+  // Pastel action card fills
+  cardBlue: '#DBEAFE',         // Report Pothole
+  cardBlueFg: '#1E40AF',
+  cardGreen: '#DCFCE7',        // My Reports / Whole Road
+  cardGreenFg: '#166534',
+  cardYellow: '#FEF9C3',       // Road Map
+  cardYellowFg: '#854D0E',
+  cardLavender: '#EDE9FE',     // Stats
+  cardLavenderFg: '#5B21B6',
+  cardOrange: '#FFEDD5',       // misc
+  cardOrangeFg: '#9A3412',
+  mapMarkerBlue: '#2563EB',
+  cardRing: 'rgba(0,0,0,0.04)',
+  overlay: 'rgba(0,0,0,0.40)',
+  inputBg: '#F7F7F7',
+  shadow: 'rgba(0,0,0,0.07)',
+} as const;
+
+// ─── Retro / Old-Fashioned Palette (dark toggle) ─────────────────────────────
 export const dark = {
-  background: '#0a0a0a',
-  surface: '#161A1D',
-  mutedSurface: '#1D2125',
-  border: '#2C333A',
-  textPrimary: '#C7D1DB',
-  textSecondary: '#596773',
-  heading: '#DEE4EA',
-  primary: '#e87824',
-  primaryHex: '#E87824',
-  secondary: '#fbbf24',
-  destructive: '#ef4444',
-  destructiveBg: 'rgba(239,68,68,0.1)',
-  success: '#22c55e',
-  mapMarkerBlue: '#2563eb',
-  cardRing: 'rgba(255,255,255,0.06)',
-  overlay: 'rgba(0,0,0,0.5)',
-  inputBg: 'rgba(255,255,255,0.03)',
+  background: '#0D0900',       // near-black warm base
+  surface: '#1C1000',          // dark brown surface
+  mutedSurface: '#261600',     // slightly lighter brown
+  border: '#5C3800',           // warm amber-brown border
+  textPrimary: '#FFFDE7',      // cream / off-white
+  textSecondary: '#C8A96E',    // aged parchment / tan
+  heading: '#FFE082',          // bright vintage amber
+  primary: '#F5C518',          // classic amber-yellow (like old road signs)
+  primaryHex: '#F5C518',
+  secondary: '#CC3300',        // vintage brick-red
+  destructive: '#CC1100',      // deep danger-red
+  destructiveBg: 'rgba(204,17,0,0.15)',
+  success: '#2D6A2D',          // forest green
+  successBg: 'rgba(45,106,45,0.20)',
+  mapMarkerBlue: '#1A6E3C',    // dark green map pin (fits retro palette)
+  cardRing: 'rgba(245,197,24,0.10)',  // faint yellow ring
+  overlay: 'rgba(0,0,0,0.65)',
+  inputBg: 'rgba(245,197,24,0.04)',
+  shadow: 'rgba(0,0,0,0.40)',
 } as const;
 
-export const light = {
-  background: '#f5f0eb',
-  surface: '#fafaf8',
-  mutedSurface: '#e5e5e5',
-  border: '#d4d4d4',
-  textPrimary: '#1c1917',
-  textSecondary: '#78716c',
-  heading: '#292524',
-  primary: '#e87824',
-  primaryHex: '#E87824',
-  secondary: '#f59e0b',
-  destructive: '#ef4444',
-  destructiveBg: 'rgba(239,68,68,0.1)',
-  success: '#22c55e',
-  mapMarkerBlue: '#2563eb',
-  cardRing: 'rgba(0,0,0,0.06)',
-  overlay: 'rgba(0,0,0,0.3)',
-  inputBg: 'rgba(0,0,0,0.02)',
-} as const;
+export const light = modern; // alias
 
-export type ThemeColors = typeof dark;
+export type ThemeColors = typeof modern;
 
 export const radii = {
   none: 0,
   sm: 6,
-  md: 8,
-  lg: 10,
-  xl: 12,
-  '2xl': 16,
+  md: 10,
+  lg: 14,
+  xl: 20,
+  '2xl': 28,
+  '3xl': 36,
   full: 9999,
 } as const;
 

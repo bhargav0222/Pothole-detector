@@ -13,7 +13,6 @@ import com.facebook.react.common.ReleaseLevel
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 import com.facebook.react.defaults.DefaultReactNativeHost
 
-import ai.onnxruntime.reactnative.OnnxruntimePackage
 import expo.modules.ApplicationLifecycleDispatcher
 import expo.modules.ReactNativeHostWrapper
 
@@ -23,9 +22,7 @@ class MainApplication : Application(), ReactApplication {
       this,
       object : DefaultReactNativeHost(this) {
         override fun getPackages(): List<ReactPackage> =
-            PackageList(this).packages.apply {
-              add(OnnxruntimePackage())
-            }
+            PackageList(this).packages
 
           override fun getJSMainModuleName(): String = ".expo/.virtual-metro-entry"
 

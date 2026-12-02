@@ -10,13 +10,13 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://your-backend-domain.com/api/v1"
+        "EXPO_PUBLIC_API_URL": "http://32.199.22.201:4000/api/v1"
       }
     },
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://your-backend-domain.com/api/v1"
+        "EXPO_PUBLIC_API_URL": "http://32.199.22.201:4000/api/v1"
       }
     }
   },
