@@ -33,15 +33,31 @@ enum TenderStatus {
   completed
 }
 
+enum RoadIssueStatus {
+  active
+  fixed
+  dismissed
+}
+
+enum DeduplicationState {
+  new
+  reused
+  not_an_issue
+}
+
 model User {
   id              String          @id @default(uuid()) @db.Uuid
   role            Role            @default(public)
   name            String          @db.VarChar(255)
-  email           String          @unique @db.VarChar(255)
-  phone           String?         @db.VarChar(20)
+  email           String?         @unique @db.VarChar(255)
+  phone           String?         @unique @db.VarChar(20)
+  state           String?         @db.VarChar(120)
+  district        String?         @db.VarChar(120)
+  locality        String?         @db.VarChar(160)
   password_hash   String          @db.VarChar(255)
   theme_preference ThemePreference @default(dark)
   refresh_token   String?         @db.Text
+  session_version Int             @default(0)
   created_at      DateTime        @default(now())
   potholes        Pothole[]
   password_reset_tokens PasswordResetToken[]
@@ -67,14 +83,38 @@ model Pothole {
   id           String       @id @default(uuid()) @db.Uuid
   reporter_id  String       @db.Uuid
   image_s3_key String       @db.VarChar(255)
+  report_type  String       @default("single") @db.VarChar(20)
+  evidence_metadata Json?
+  canonical_issue_id String?    @db.Uuid
+  deduplication_state DeduplicationState @default(new)
+  ai_result          Json?
   location     Unsupported("geometry(Point, 4326)")
   address_notes String?     @db.Text
   block_id     String?      @db.VarChar(100)
   status       ReportStatus @default(pending)
   created_at   DateTime     @default(now())
   reporter     User         @relation(fields: [reporter_id], references: [id])
+  canonical_issue RoadIssue? @relation(fields: [canonical_issue_id], references: [id])
 
   @@map("potholes")
+}
+
+model RoadIssue {
+  id                String    @id @default(uuid()) @db.Uuid
+  condition         String    @db.VarChar(64)
+  location          Unsupported("geometry(Point, 4326)")
+  severity_score    Decimal?  @db.Decimal(5, 2)
+  pothole_count     Int       @default(1)
+  confidence        Decimal?  @db.Decimal(5, 4)
+  status            RoadIssueStatus @default(active)
+  model_version     String?   @db.VarChar(128)
+  analysis          Json?
+  evidence_count    Int       @default(1)
+  first_detected_at DateTime  @default(now())
+  last_detected_at  DateTime  @default(now())
+  reports           Pothole[]
+
+  @@map("road_issues")
 }
 
 model Tender {
@@ -86,4 +126,26 @@ model Tender {
   generated_at  DateTime     @default(now())
 
   @@map("tenders")
+}
+
+model AdministrativeArea {
+  id               String   @id @db.VarChar(64)
+  name             String   @db.VarChar(255)
+  normalized_name  String   @db.VarChar(255)
+  level            String   @db.VarChar(24)
+  state_code       String?  @db.VarChar(32)
+  state_name       String?  @db.VarChar(255)
+  district_code    String?  @db.VarChar(32)
+  district_name    String?  @db.VarChar(255)
+  subdistrict_code String?  @db.VarChar(32)
+  subdistrict_name String?  @db.VarChar(255)
+  latitude         Decimal? @db.Decimal(9, 6)
+  longitude        Decimal? @db.Decimal(9, 6)
+  boundary         Json?
+  updated_at       DateTime @updatedAt
+
+  @@index([level, state_name, normalized_name])
+  @@index([level, state_name, district_name, normalized_name])
+  @@index([level, state_name, district_name, subdistrict_name, normalized_name])
+  @@map("administrative_areas")
 }
