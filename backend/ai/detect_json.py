@@ -10,12 +10,12 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 def default_model():
     for path in [
-        os.path.join(SCRIPT_DIR, "weights", "pothole_nano_best.pt"),
-        os.path.join(SCRIPT_DIR, "runs", "detect", "pothole_nano", "weights", "best.pt"),
+        os.path.join(SCRIPT_DIR, "weights", "road_condition_yolov12n.pt"),
+        os.path.join(SCRIPT_DIR, "weights", "yolo12n.pt"),
     ]:
         if os.path.exists(path):
             return path
-    return os.path.join(SCRIPT_DIR, "weights", "yolov8n.pt")
+    return os.path.join(SCRIPT_DIR, "weights", "road_condition_yolov12n.pt")
 
 
 def fail(message, code=1):
@@ -51,7 +51,7 @@ def run(model_path, source, conf):
     max_confidence = max((item["confidence"] for item in detections), default=0)
     print(json.dumps({
         "ok": True,
-        "isPothole": len(detections) > 0,
+        "isPothole": any(item["label"] == "pothole" for item in detections),
         "confidence": max_confidence,
         "detections": detections,
     }))
@@ -61,6 +61,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", default=default_model())
     parser.add_argument("--source", required=True)
-    parser.add_argument("--conf", type=float, default=0.25)
+    parser.add_argument("--conf", type=float, default=0.4)
     args = parser.parse_args()
     run(args.model, args.source, args.conf)

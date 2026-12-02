@@ -13,7 +13,7 @@ pip install -r ai/requirements.txt
 The backend calls:
 
 ```bash
-python ai/detect_json.py --model ai/weights/pothole_nano_best.pt --source path/to/image.jpg --conf 0.25
+python ai/detect_json.py --model ai/weights/road_condition_yolov12n.pt --source path/to/image.jpg --conf 0.4
 ```
 
 ## Runtime Flow
@@ -28,7 +28,7 @@ python ai/detect_json.py --model ai/weights/pothole_nano_best.pt --source path/t
 
 ```bash
 AI_PYTHON_PATH=python
-AI_MODEL_PATH=./ai/weights/pothole_nano_best.pt
-AI_CONFIDENCE_THRESHOLD=0.25
+AI_MODEL_PATH=./ai/weights/road_condition_yolov12n.pt
+AI_CONFIDENCE_THRESHOLD=0.4
 AI_DETECTION_TIMEOUT_MS=120000
 ```

@@ -1,0 +1,6 @@
+{
+  "model": "YOLOv12n road condition",
+  "classes": ["pothole", "crack", "unpaved_or_heavy_damage"],
+  "source_weight": "backend/ai/weights/road_condition_yolov12n.pt",
+  "status": "current AWS deployment model"
+}
